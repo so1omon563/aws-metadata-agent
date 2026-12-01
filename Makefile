@@ -17,6 +17,7 @@ test:
 	./tests/release-installer.sh
 	./tests/release.sh
 	./tests/pr-check-wait.sh
+	bash tests/homebrew-retry.sh
 	@if command -v shellcheck >/dev/null 2>&1; then \
 		shellcheck bin/aws-metadata libexec/aws-metadata-server \
 			libexec/aws-metadata-config \
@@ -26,7 +27,7 @@ test:
 			tests/installer-readiness.sh tests/user-mode.sh \
 			tests/uninstall.sh \
 			tests/release-installer.sh tests/release.sh \
-			tests/pr-check-wait.sh tests/fixtures/curl tests/fixtures/gh-pr-check \
+			tests/homebrew-retry.sh scripts/commit_homebrew_update.sh tests/pr-check-wait.sh tests/fixtures/curl tests/fixtures/gh-pr-check \
 			tests/fixtures/journalctl \
 			scripts/build_release_assets.sh scripts/check_homebrew_release.sh \
 			scripts/release_markers.sh \

@@ -174,23 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           branch="automation/aws-metadata-agent-v${VERSION}"
-          formula_update="$(mktemp)"
-          cp Formula/aws-metadata-agent.rb "$formula_update"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-            git fetch origin "$branch"
-            git switch -C "$branch" "origin/$branch"
-            cp "$formula_update" Formula/aws-metadata-agent.rb
-          else
-            git switch -c "$branch"
-          fi
-          git add Formula/aws-metadata-agent.rb
-          if ! git diff --cached --quiet; then
-            git commit -m "Update aws-metadata-agent to ${VERSION}"
-            git push origin "$branch"
-          fi
+          bash "$GITHUB_WORKSPACE/scripts/commit_homebrew_update.sh" "$branch" "$VERSION"
           echo "branch=$branch" >>"$GITHUB_OUTPUT"
 
       - name: Open, verify, and merge tap pull request
