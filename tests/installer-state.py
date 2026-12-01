@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Credential-free installer checks with synthetic packages and mocked launchd.
+"""Credential-free installer and guard checks with mocked external processes.
 
 Runs on Linux and macOS. This is not native launchd/Homebrew acceptance testing.
 """
 import json
 import os
+import select
+import shlex
 from pathlib import Path
 import shutil
 import signal
@@ -182,8 +184,9 @@ while True: time.sleep(1)
         old_report = self.report('old')
         old_pid = int(old_report.split(':')[1])
         aws_config = (self.home / '.aws/config').read_bytes()
-        self.opt.unlink()
-        self.opt.symlink_to(self.root / 'new', target_is_directory=True)
+        replacement = self.root / 'opt-new'
+        replacement.symlink_to(self.root / 'new', target_is_directory=True)
+        os.replace(replacement, self.opt)
         (self.root / 'running-version').unlink()
         os.kill(old_pid, signal.SIGUSR1)
         self.assertEqual(self.report('old'), old_report)
@@ -205,6 +208,74 @@ while True: time.sleep(1)
         self.assertEqual(actions[2][1],
                          'gui/501/com.github.so1omon563.aws-metadata-agent.broker')
         self.assertEqual(actions[3][1], 'gui/501')
+
+
+class GuardRuntimeTests(unittest.TestCase):
+    def test_no_profile_line_ending_clears_pending_deadline(self):
+        # Run the packaged wrapper, not a copy of its response parser. Fake
+        # time and responses advance only when the guard finishes an iteration.
+        with tempfile.TemporaryDirectory(prefix='aws-metadata-guard-') as tmp:
+            root = Path(tmp)
+            executable = InstallerStateTests.write_executable
+            executable(root / 'aws-runas', '#!/bin/sh\nexec /bin/sleep 60\n')
+            executable(root / 'date', """#!/bin/sh
+if [ -e "$FIXTURE/after-active" ]; then echo 101; else echo 100; fi
+""")
+            executable(root / 'curl', """#!/bin/sh
+if [ -e "$FIXTURE/after-active" ]; then
+  printf 'profile not set\\n\\n500'
+else
+  printf '{}\\n\\n200'
+fi
+""")
+            executable(root / 'sleep', """#!/bin/sh
+if [ ! -e "$FIXTURE/after-active" ]; then
+  [ -f "$FIXTURE/deadline" ] || exit 1
+  IFS= read -r deadline <"$FIXTURE/deadline"
+  [ "$deadline" = 102 ] || exit 1
+  : >"$FIXTURE/after-active"
+  exit 0
+fi
+if [ -e "$FIXTURE/deadline" ]; then
+  echo 'stale deadline'
+else
+  echo 'deadline cleared'
+fi
+exec /bin/sleep 60
+""")
+            config = root / 'config'
+            config.write_text(
+                f'AWS_METADATA_UID={os.getuid()}\nAWS_METADATA_USER=fixture\n'
+                f'AWS_METADATA_HOME={shlex.quote(str(root))}\n'
+                f'AWS_RUNAS={shlex.quote(str(root / "aws-runas"))}\n'
+                'AWS_METADATA_MODE=user\n'
+            )
+            duration = root / 'duration'
+            duration.write_text('2\n')
+            env = {
+                'PATH': str(root) + os.pathsep + os.defpath,
+                'FIXTURE': str(root),
+                'AWS_METADATA_CONFIG': str(config),
+                'AWS_METADATA_AUTO_CLEAR_FILE': str(duration),
+                'AWS_METADATA_AUTO_CLEAR_DEADLINE_FILE': str(root / 'deadline'),
+            }
+            with subprocess.Popen(
+                [str(PROJECT / 'libexec/aws-metadata-server')],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                start_new_session=True, text=True,
+            ) as broker:
+                try:
+                    # Bound the wait, including failure paths where a fixture
+                    # exits before writing its observation.
+                    ready, _, _ = select.select([broker.stdout], [], [], 10)
+                    self.assertTrue(ready, 'guard never reached second poll')
+                    self.assertEqual(broker.stdout.readline().strip(), 'deadline cleared')
+                    self.assertIsNone(broker.poll(), 'broker exited after no-profile response')
+                finally:
+                    try:
+                        os.killpg(broker.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
 
 
 if __name__ == '__main__':

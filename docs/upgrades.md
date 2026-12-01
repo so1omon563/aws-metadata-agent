@@ -75,7 +75,9 @@ configuration. These simulations do not exercise native launchd or Homebrew.
 Setup also migrates older versioned Cellar references to the stable package
 path. This sequence has not yet been validated end-to-end for
 an old-to-new Homebrew upgrade on native macOS, so it is not a verified fix
-for the running-guard issue.
+for the running-guard issue. See the
+[native validation checklist](../CONTRIBUTING.md#validate-a-native-homebrew-user-mode-upgrade)
+for how to establish that evidence on a disposable test host.
 
 If using this workaround, plan for a broker interruption and loss of its
 in-process active selection. Keep the Homebrew package installed, remain in
